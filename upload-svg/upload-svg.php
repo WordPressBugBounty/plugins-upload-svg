@@ -2,7 +2,7 @@
 /*
  * Plugin Name:       Upload SVG
  * Description:       Safely enable SVG uploads with sanitization and prevent XML/SVG vulnerabilities on your WP website. Preview SVGs in your Media Library.
- * Version:           1.0.5
+ * Version:           1.0.6
  * Requires at least: 5.7
  * Requires PHP:      7.1
  * Author:            Fla-shop.com
@@ -17,7 +17,7 @@ if( ! defined( 'ABSPATH' ) ){
 	exit;
 }
 
-define( 'SVGUPL_PLUGIN_VERSION',   '1.0.5' );
+define( 'SVGUPL_PLUGIN_VERSION',   '1.0.6' );
 define( 'SVGUPL_PHP_MIN_VERSION',  '7.1' );
 define( 'SVGUPL_WP_MIN_VERSION',   '5.7' );
 define( 'SVGUPL_PLUGIN_NAME',      'upload-svg' );

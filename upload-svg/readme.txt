@@ -3,8 +3,8 @@ Contributors: html5maps
 Donate link: https://www.fla-shop.com/
 Tags: SVG, sanitize, upload, svg support, svg upload
 Requires at least: 5.7
-Tested up to: 7.1
-Stable tag: 1.0.5
+Tested up to: 7.2
+Stable tag: 1.0.6
 Requires PHP: 7.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -50,6 +50,10 @@ Absolutely! Upload SVG allows you to restrict SVG uploads to trusted user roles,
 
 == Changelog ==
 
+= 1.0.6 =
+* Security fix: enforce role permissions, sanitization settings and file size limits for SVG and SVGZ sideloads, including REST API uploads.
+* Block SVG and SVGZ uploads via wp_upload_bits(), including XML-RPC. Use the Media Library or REST API instead.
+
 = 1.0.5 =
 * Improved compatibility with current PHP and WordPress versions.
 * Updated local file handling and plugin identifiers.
@@ -71,6 +75,9 @@ Absolutely! Upload SVG allows you to restrict SVG uploads to trusted user roles,
 
 
 == Upgrade Notice ==
+
+= 1.0.6 =
+Security update. Update promptly and review previously uploaded SVG and SVGZ files. Existing files are not modified.
 
 = 1.0.0 =
 Initial release of Upload SVG plugin.

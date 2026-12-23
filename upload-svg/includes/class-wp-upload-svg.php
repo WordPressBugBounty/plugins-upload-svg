@@ -8,8 +8,6 @@ if( ! defined( 'ABSPATH' ) ){
 
 class SVGUPL_Upload {
 
-		private $current_role     = '';
-		private $user_upload_mode = '';
 		private $sanitizer;
 		
 		function __construct(){
@@ -20,9 +18,6 @@ class SVGUPL_Upload {
 				return;
 			}
 			
-			// Current user WP role
-			add_action( 'plugins_loaded', array( $this, 'current_user_role' ) );
-			
 			// Register svg mime in WP
 			add_filter( 'upload_mimes', array( $this, 'allow_mime_type_svg' ) );
 			
@@ -32,10 +27,9 @@ class SVGUPL_Upload {
 			// The plugin configuration is available only to the administrator role
 			add_action( 'plugins_loaded', array( $this, 'admin_page_view' ) );
 			
-			// Set upload mode
-			add_action( 'plugins_loaded', array( $this, 'can_user_upload_svg' ) );
-						
-			// Save SVG
+			// Apply the same policy to form uploads and sideloads.
+			add_filter( 'wp_handle_sideload_prefilter', array( $this, 'svg_upload_process' ) );
+			add_filter( 'wp_upload_bits', array( $this, 'filter_upload_bits' ) );
 			add_filter( 'wp_handle_upload_prefilter', array( $this, 'svg_upload_process' ) );
 						
 			// Set meta WP
@@ -78,18 +72,7 @@ class SVGUPL_Upload {
 		
 		/*
 		**
-		 *   Set current user role
-		 *
-		 */
-		 
-		public function current_user_role(){
-			$user_roles = wp_get_current_user()->roles;
-			$this->current_role = array_shift( $user_roles );
-		}
-		
-		/*
-		**
-		 *  Checking the current PHP version 
+		 *   Checking the current PHP version 
 		 *
 		 *  @return bool
 		 */
@@ -427,151 +410,97 @@ class SVGUPL_Upload {
 			}
 		}
 		
-		/*
-		**
-		 *   Checking the user's rights to be able to download svg files.
-		 *
-		 *   @return string
-		 */
-		
-		public function can_user_upload_svg()
-		{
+		// Authentication can change after plugins_loaded, especially for API requests.
+		private function upload_mode() {
+			$roles  = wp_get_current_user()->roles;
+			$role   = reset( $roles );
 			$params = get_option( SVGUPL_PLUGIN_SHORT_NAME . '_params' );
-			
-			// Default can not
-			$this->user_upload_mode = '';
-			
-			if( 
-				! empty( $this->current_role ) 
-				&& is_array( $params ) 
-				&& array_key_exists( $this->current_role, $params )
-				&& ! empty( $params[ $this->current_role ] )
-				&& 'disabled' != $params[ $this->current_role ]
-			){
-				// Set a value other than "disabled"
-				$this->user_upload_mode = $params[ $this->current_role ];
-			}
+			$mode   = $role && is_array( $params ) && isset( $params[ $role ] ) ? $params[ $role ] : '';
+
+			return in_array( $mode, array( 'sanitized', 'non-sanitized' ), true ) ? $mode : '';
 		}
-		
-		/*
-		**
-		 *   Register mime type SVG
-		 *
-		 *   @param $mimes WP types array
-		 *
-		 *   @return array
-		 */
-		
-		public function allow_mime_type_svg( $mimes ){
-			
-			$mimes['svg']  = 'image/svg+xml';
-			$mimes['svgz'] = 'image/svg+xml';
-			
+
+		private function svg_extension( $name ) {
+			// Check both the supplied name and the name WordPress will store.
+			foreach ( array( $name, sanitize_file_name( $name ) ) as $filename ) {
+				$ext = strtolower( pathinfo( $filename, PATHINFO_EXTENSION ) );
+				if ( 'svg' === $ext || 'svgz' === $ext ) {
+					return $ext;
+				}
+			}
+			return '';
+		}
+
+		public function allow_mime_type_svg( $mimes ) {
+			if ( $this->upload_mode() ) {
+				$mimes['svg']  = 'image/svg+xml';
+				$mimes['svgz'] = 'image/svg+xml';
+			}
 			return $mimes;
 		}
-		
-		/*
-		** Fixes unable to correctly identify SVGs and version php
-		 *
-		 *
-		 * @param array    $data     Values for the extension, mime type, and corrected filename.
-		 * @param string   $file     Full path to the file.
-		 * @param string   $filename The name of the file.
-		 * @param string[] $mimes    Array of mime types keyed by their file extension regex.
-		 *
-		 * @return arr
-		 */
-		 
-		public function correct_mimetype_svg( $data, $file, $filename, $mimes ){
-			$extension = isset( $data['ext'] ) ? $data['ext'] : '';
-			
-			if( strlen( $extension ) < 1 ){
-				$exploded  = explode( '.', $filename );
-				$extension = strtolower( end( $exploded ) );
-			}
-			
-			if( 'svg' === $extension ){
-				
+
+		public function correct_mimetype_svg( $data, $file, $filename, $mimes ) {
+			$ext = $this->svg_extension( $filename );
+			if ( $ext && $this->upload_mode() ) {
 				$data['type'] = 'image/svg+xml';
-				$data['ext']  = 'svg';
-				
-			}elseif( 'svgz' === $extension ){
-				
-				$data['type'] = 'image/svg+xml';
-				$data['ext']  = 'svgz';
+				$data['ext']  = $ext;
 			}
 			return $data;
 		}
-		
-		/*
-		**
-		 *   Checking the downloaded file
-		 *
-		 *   @param $file WP tmp file
-		 *
-		 *   @return mixed
-		 */
-		public function svg_upload_process( $file ){
-			
-			$file_limit = get_option( SVGUPL_PLUGIN_SHORT_NAME . '_file_limit' );
-						
-			// Check filetype
-			if( isset( $file[ 'name' ] ) ){
-				
-				$filetype = wp_check_filetype_and_ext( $file[ 'tmp_name' ], $file[ 'name' ] );
-				
-				if( 
-					is_array( $filetype ) 
-					&& array_key_exists( 'type', $filetype ) 
-					&& 'image/svg+xml' === $filetype[ 'type' ] 
-					&& empty( $file[ 'error' ] )
-				){
-					// Check filesize
-					if( $file_limit > 0 && $file[ 'size' ] > 0 ){
-						
-						$filesize_kb = $file[ 'size' ] / 1024;
-						
-						if( $file_limit < $filesize_kb ){
-							
-							$file['error'] = sprintf( 
-								/* translators: %s: Maximum allowed SVG file size in kilobytes. */
-								__( 'Sorry, the allowed file size has been exceeded. Allowed size: %s KB', 'upload-svg' ), 
-								$file_limit 
-							);
-						}
-					}
-					
-					// Check any type
-					if( $this->user_upload_mode != 'sanitized' && $this->user_upload_mode != 'non-sanitized' && empty( $file[ 'error' ] ) ){
-						
-						$file['error'] = __(
-								'Sorry, You cannot upload SVG files. Contact your system administrator',
-								'upload-svg'
-							);
-					}
-					
-					if( $this->user_upload_mode === 'sanitized' && empty( $file[ 'error' ] ) ){
-						$sanitized = false;
 
-						try {
-							$sanitized = $this->action_sanitize( $file['tmp_name'] );
-						} catch( \Throwable $exception ) {
-							$sanitized = false;
-						}
+		// wp_upload_bits() writes the original bytes even if a filter changes the array.
+		public function filter_upload_bits( $upload ) {
+			if ( is_array( $upload ) && isset( $upload['name'] ) && $this->svg_extension( $upload['name'] ) ) {
+				return __( 'SVG uploads through this method are disabled. Please use the Media Library.', 'upload-svg' );
+			}
+			return $upload;
+		}
 
-						if( ! $sanitized ){
-							
-							$file[ 'error' ] = __(
-								'Could not sanitize this SVG file!',
-								'upload-svg'
-							);
-						}
-					}
+		public function svg_upload_process( $file ) {
+			if ( ! empty( $file['error'] ) || empty( $file['name'] ) || ! $this->svg_extension( $file['name'] ) ) {
+				return $file;
+			}
+
+			$mode = $this->upload_mode();
+			if ( ! $mode ) {
+				$file['error'] = __( 'Sorry, you cannot upload SVG files. Contact your system administrator.', 'upload-svg' );
+				return $file;
+			}
+
+			if ( empty( $file['tmp_name'] ) || ! is_file( $file['tmp_name'] ) || ! is_readable( $file['tmp_name'] ) ) {
+				$file['error'] = __( 'Could not read this SVG file.', 'upload-svg' );
+				return $file;
+			}
+
+			// REST sideloads may omit the size field.
+			$limit = (int) get_option( SVGUPL_PLUGIN_SHORT_NAME . '_file_limit' );
+			$size  = filesize( $file['tmp_name'] );
+			if ( false === $size ) {
+				$file['error'] = __( 'Could not read this SVG file.', 'upload-svg' );
+				return $file;
+			}
+			if ( $limit > 0 && $size > $limit * KB_IN_BYTES ) {
+				$file['error'] = sprintf(
+					/* translators: %s: Maximum allowed SVG file size in kilobytes. */
+					__( 'Sorry, the allowed file size has been exceeded. Allowed size: %s KB', 'upload-svg' ),
+					$limit
+				);
+				return $file;
+			}
+
+			if ( 'sanitized' === $mode ) {
+				try {
+					$sanitized = $this->action_sanitize( $file['tmp_name'] );
+				} catch ( \Throwable $exception ) {
+					$sanitized = false;
+				}
+				if ( ! $sanitized ) {
+					$file['error'] = __( 'Could not sanitize this SVG file!', 'upload-svg' );
 				}
 			}
 			return $file;
 		}
-		
+
 		/*
 		**
 		 *   Get the SVG file sizes
